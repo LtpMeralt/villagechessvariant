@@ -285,7 +285,7 @@
             </div>
         </div>
 
-        <!-- Right Column: Live Eval, Actions & Move Log -->
+        <!-- Right Column: Live Eval, Actions, API Knowledge Lab & Move Log -->
         <div class="lg:col-span-5 w-full flex flex-col gap-4">
 
             <!-- Match Control Panel -->
@@ -356,6 +356,59 @@
                     <div class="flex items-center gap-1.5 shrink-0">
                         <button id="inlinePromptYes" type="button" class="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold">Yes</button>
                         <button id="inlinePromptNo" type="button" class="px-3 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-semibold">No</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Knowledge-Driven API Game Analyzer & Brain Tuner -->
+            <div class="glass-panel rounded-2xl p-4 space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-xs font-extrabold uppercase tracking-wider text-indigo-300">🧠 API Knowledge Lab</span>
+                        <span id="knowledgeActiveBadge" class="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700 font-semibold">Base Brain</span>
+                    </div>
+                    <button id="btnResetKnowledge" type="button" class="text-[10px] font-bold text-slate-400 hover:text-rose-300 transition">Reset Weights</button>
+                </div>
+
+                <p class="text-[11px] text-slate-400 leading-snug">
+                    Analyzes API games & Lichess cloud evals to tune positional weights—Goldfish still calculates moves itself instead of playing PGNs.
+                </p>
+
+                <div class="flex gap-2">
+                    <select id="apiSourceSelect" class="bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-200 focus:outline-none focus:border-indigo-500">
+                        <option value="lichess">Lichess API</option>
+                        <option value="chesscom">Chess.com API</option>
+                    </select>
+                    <input id="apiUsernameInput" type="text" value="DrNykterstein" placeholder="Username (e.g. DrNykterstein)" class="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-indigo-500">
+                    <button id="btnLearnFromApi" type="button" class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-45 text-white text-xs font-bold transition shrink-0">
+                        Analyze
+                    </button>
+                </div>
+
+                <div class="flex items-center justify-between gap-2 pt-0.5">
+                    <span id="knowledgeStatusText" class="text-[11px] text-slate-300 truncate">Ready to extract positional habits from games.</span>
+                    <button id="btnCloudEvalPosition" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-indigo-200 border border-slate-700 transition shrink-0" title="Query Lichess Cloud Eval for current standard position">
+                        ☁️ Cloud Eval
+                    </button>
+                </div>
+
+                <!-- Learned Weight Readout -->
+                <div id="knowledgeWeightsReadout" class="grid grid-cols-4 gap-1.5 pt-1 text-center mono text-[10px]">
+                    <div class="p-1.5 rounded-lg bg-slate-900/80 border border-slate-800">
+                        <div class="text-slate-500">Center</div>
+                        <div id="wCenterVal" class="font-bold text-slate-200">1.00x</div>
+                    </div>
+                    <div class="p-1.5 rounded-lg bg-slate-900/80 border border-slate-800">
+                        <div class="text-slate-500">Advance</div>
+                        <div id="wAdvanceVal" class="font-bold text-slate-200">1.00x</div>
+                    </div>
+                    <div class="p-1.5 rounded-lg bg-slate-900/80 border border-slate-800">
+                        <div class="text-slate-500">Aggro</div>
+                        <div id="wAggroVal" class="font-bold text-slate-200">1.00x</div>
+                    </div>
+                    <div class="p-1.5 rounded-lg bg-slate-900/80 border border-slate-800">
+                        <div class="text-slate-500">Safety</div>
+                        <div id="wSafetyVal" class="font-bold text-slate-200">1.00x</div>
                     </div>
                 </div>
             </div>
@@ -498,14 +551,16 @@
 
     <script>
         /**
-         * VILLAGE CHESS & STANDARD CHESS ENGINE
+         * VILLAGE CHESS & STANDARD CHESS ENGINE + KNOWLEDGE-DRIVEN API BRAIN
          * Complete self-contained state, legal move generator (including isInCheck,
-         * getPromotionTargets, En Passant, Royal Castle, Standard Castle), tactical
-         * attraction minimax AI, and interactive post-game review.
+         * getPromotionTargets, En Passant, Royal Castle, Standard Castle), API game
+         * habit analyzer & Lichess cloud-eval weight tuner, tactical attraction
+         * minimax AI, and interactive post-game review.
          */
 
         const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
         const BOARD_THEMES = ['theme-emerald', 'theme-slate', 'theme-walnut'];
+        const KNOWLEDGE_STORAGE_KEY = 'village_chess_learned_knowledge_v1';
         let currentThemeIdx = 0;
 
         const PIECE_VALUES = {
@@ -517,6 +572,45 @@
             Q: 950,
             K: 100000
         };
+
+        // Learned positional multipliers applied to Goldfish's heuristic evaluation.
+        // Goldfish never replays PGN moves; instead, API game analysis extracts
+        // behavioral metrics (center occupancy, pawn push rate, capture/attack aggression,
+        // and king safety/tucking) and tunes these weights for local minimax search.
+        const DEFAULT_LEARNED_KNOWLEDGE = {
+            sourceLabel: 'Base Brain',
+            gamesAnalyzed: 0,
+            centerWeight: 1.0,
+            advanceWeight: 1.0,
+            aggressionWeight: 1.0,
+            kingSafetyWeight: 1.0,
+            lastCloudEval: null
+        };
+
+        function loadLearnedKnowledge() {
+            try {
+                const raw = localStorage.getItem(KNOWLEDGE_STORAGE_KEY);
+                if (!raw) return { ...DEFAULT_LEARNED_KNOWLEDGE };
+                const parsed = JSON.parse(raw);
+                return {
+                    ...DEFAULT_LEARNED_KNOWLEDGE,
+                    ...parsed
+                };
+            } catch (err) {
+                console.warn('Could not load saved bot knowledge:', err);
+                return { ...DEFAULT_LEARNED_KNOWLEDGE };
+            }
+        }
+
+        function saveLearnedKnowledge() {
+            try {
+                localStorage.setItem(KNOWLEDGE_STORAGE_KEY, JSON.stringify(learnedKnowledge));
+            } catch (err) {
+                console.warn('Could not save bot knowledge:', err);
+            }
+        }
+
+        let learnedKnowledge = loadLearnedKnowledge();
 
         const PIECE_SVGS = {
             wK: `<svg class="piece-svg" viewBox="0 0 45 45"><g fill="#fff" fill-rule="evenodd" stroke="#0f172a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22.5 11.63V6M20 8h5" stroke-linejoin="miter"/><path d="M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5" fill="#fff" stroke-linecap="butt" stroke-linejoin="miter"/><path d="M11.5 37c5.5 3.5 15.5 3.5 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10.5 5 10.5v7z"/><path d="M11.5 30c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0"/></g></svg>`,
@@ -1257,7 +1351,247 @@
         }
 
         // ==========================================
-        // 4. TACTICAL ATTRACTION AI ENGINE
+        // 4. KNOWLEDGE EXTRACTION FROM CHESS APIS
+        // ==========================================
+        // Extracts PGN move tokens from raw PGN text so we can replay games into
+        // a temporary board and measure positional habits (not to play back PGNs).
+        function extractSanTokensFromPgn(pgnText) {
+            if (!pgnText || typeof pgnText !== 'string') return [];
+            const withoutHeaders = pgnText.replace(/\[[^\]]*\]\s*/g, ' ');
+            const withoutComments = withoutHeaders.replace(/\{[^}]*\}|\([^)]*\)/g, ' ');
+            const cleaned = withoutComments
+                .replace(/\$\d+/g, ' ')
+                .replace(/\b(1-0|0-1|1\/2-1\/2|\*)\b/g, ' ')
+                .replace(/\d+\.(\.\.)?/g, ' ');
+
+            return cleaned
+                .trim()
+                .split(/\s+/)
+                .map(tok => tok.replace(/[!?]+$/g, ''))
+                .filter(tok => tok.length > 0 && tok !== '...');
+        }
+
+        // Analyzes a list of SAN games on a scratch standard board and computes
+        // normalized positional tendencies: center occupancy, pawn advancement,
+        // capture/attack aggression, and king tucking / castling safety.
+        function analyzeGamesForKnowledge(pgnList, sourceLabel) {
+            let totalMoves = 0;
+            let centerHits = 0;
+            let pawnAdvances = 0;
+            let aggressiveActions = 0;
+            let safeKingMoves = 0;
+            let gamesProcessed = 0;
+
+            for (const pgn of pgnList) {
+                const tokens = extractSanTokensFromPgn(pgn);
+                if (tokens.length < 6) continue;
+
+                const scratchConfigBackup = { ...config };
+                config = { ...config, variant: 'standard', castleMode: 'once' };
+                let scratchState = createInitialState();
+                let validGame = false;
+
+                for (const tok of tokens) {
+                    const legal = generateLegalMoves(scratchState, scratchState.turn);
+                    const matched = legal.find(m => {
+                        const nextTmp = applyMoveToState(scratchState, m);
+                        const san = formatMoveSAN(scratchState, m, nextTmp).replace(/[+#]$/g, '');
+                        const cleanTok = tok.replace(/[+#]$/g, '');
+                        return san === cleanTok;
+                    });
+                    if (!matched) break;
+
+                    validGame = true;
+                    const mover = scratchState.turn;
+                    const nextState = applyMoveToState(scratchState, matched);
+                    totalMoves += 1;
+
+                    const inCenter = matched.to.r >= 2 && matched.to.r <= 5 && matched.to.c >= 2 && matched.to.c <= 5;
+                    if (inCenter) centerHits += 1;
+                    if (matched.piece === 'P') pawnAdvances += 1;
+                    if (matched.capture || isInCheck(nextState.board, nextState.turn)) aggressiveActions += 1;
+
+                    const kPos = findKing(nextState.board, mover);
+                    const opp = mover === 'w' ? 'b' : 'w';
+                    if (
+                        matched.isStandardCastle ||
+                        (matched.piece === 'K' && kPos && (kPos.c <= 2 || kPos.c >= 6) && !isSquareAttacked(nextState.board, kPos.r, kPos.c, opp))
+                    ) {
+                        safeKingMoves += 1;
+                    }
+
+                    scratchState = nextState;
+                    if (scratchState.gameOver || scratchState.fullMoveNumber > 45) break;
+                }
+
+                config = scratchConfigBackup;
+                if (validGame) gamesProcessed += 1;
+            }
+
+            if (gamesProcessed === 0 || totalMoves === 0) {
+                return null;
+            }
+
+            const centerRate = centerHits / totalMoves;
+            const advanceRate = pawnAdvances / totalMoves;
+            const aggroRate = aggressiveActions / totalMoves;
+            const safetyRate = safeKingMoves / totalMoves;
+
+            // Map observed rates into balanced multipliers around 1.0 (clamped for stability)
+            const clamp = (v, min, max) => Math.max(min, Math.min(max, Number(v.toFixed(2))));
+            return {
+                sourceLabel,
+                gamesAnalyzed: gamesProcessed,
+                centerWeight: clamp(0.75 + centerRate * 1.4, 0.75, 1.45),
+                advanceWeight: clamp(0.75 + advanceRate * 1.35, 0.75, 1.45),
+                aggressionWeight: clamp(0.80 + aggroRate * 1.25, 0.80, 1.45),
+                kingSafetyWeight: clamp(0.80 + safetyRate * 3.2, 0.80, 1.50)
+            };
+        }
+
+        async function fetchGamesFromApi(platform, username) {
+            const cleanUser = encodeURIComponent(username.trim());
+            if (platform === 'chesscom') {
+                const archivesRes = await fetch(`https://api.chess.com/pub/player/${cleanUser}/games/archives`, {
+                    headers: { 'Accept': 'application/json' }
+                });
+                if (!archivesRes.ok) {
+                    throw new Error(`Chess.com user lookup failed (${archivesRes.status})`);
+                }
+                const archivesData = await archivesRes.json();
+                const archives = Array.isArray(archivesData.archives) ? archivesData.archives : [];
+                if (archives.length === 0) {
+                    throw new Error('No game archives found for this Chess.com user');
+                }
+                const latestArchiveUrl = archives[archives.length - 1];
+                const gamesRes = await fetch(latestArchiveUrl, {
+                    headers: { 'Accept': 'application/json' }
+                });
+                if (!gamesRes.ok) {
+                    throw new Error(`Chess.com archive fetch failed (${gamesRes.status})`);
+                }
+                const gamesData = await gamesRes.json();
+                const rawGames = Array.isArray(gamesData.games) ? gamesData.games.slice(-12) : [];
+                return rawGames.map(g => g.pgn).filter(Boolean);
+            }
+
+            // Default: Lichess API PGN export
+            const lichessRes = await fetch(
+                `https://lichess.org/api/games/user/${cleanUser}?max=12&pgnInJson=false&clocks=false&evals=false`,
+                {
+                    headers: { 'Accept': 'application/x-ndjson, application/pgn, text/plain' }
+                }
+            );
+            if (!lichessRes.ok) {
+                throw new Error(`Lichess API error (${lichessRes.status})`);
+            }
+            const text = await lichessRes.text();
+            const games = text
+                .split(/\n(?=\[Event\s)/g)
+                .map(block => block.trim())
+                .filter(Boolean);
+            return games;
+        }
+
+        function stateToStandardFen(state) {
+            const rows = [];
+            for (let r = 0; r < 8; r++) {
+                let empty = 0;
+                let rowStr = '';
+                for (let c = 0; c < 8; c++) {
+                    const p = state.board[r][c];
+                    if (!p) {
+                        empty += 1;
+                    } else {
+                        if (empty > 0) {
+                            rowStr += String(empty);
+                            empty = 0;
+                        }
+                        const fenType = p.type === 'S' ? 'P' : p.type;
+                        rowStr += p.color === 'w' ? fenType.toUpperCase() : fenType.toLowerCase();
+                    }
+                }
+                if (empty > 0) rowStr += String(empty);
+                rows.push(rowStr);
+            }
+            const castling =
+                `${state.castlingRights.wK ? 'K' : ''}${state.castlingRights.wQ ? 'Q' : ''}${state.castlingRights.bK ? 'k' : ''}${state.castlingRights.bQ ? 'q' : ''}` ||
+                '-';
+            const ep = state.enPassantTarget
+                ? `${FILES[state.enPassantTarget.c]}${8 - state.enPassantTarget.r}`
+                : '-';
+            return `${rows.join('/')} ${state.turn} ${castling} ${ep} ${state.halfMoveClock} ${state.fullMoveNumber}`;
+        }
+
+        async function queryLichessCloudEvalForState(state) {
+            const fen = stateToStandardFen(state);
+            const url = `https://lichess.org/api/cloud-eval?fen=${encodeURIComponent(fen)}&multiPv=1`;
+            const res = await fetch(url, { headers: { 'Accept': 'application/json' } });
+            if (!res.ok) {
+                throw new Error(res.status === 404 ? 'Position not cached in Lichess Cloud Eval' : `Cloud eval error (${res.status})`);
+            }
+            const data = await res.json();
+            const pv = Array.isArray(data.pvs) && data.pvs[0] ? data.pvs[0] : null;
+            if (!pv) {
+                throw new Error('No principal variation returned');
+            }
+
+            let evalCp = 0;
+            if (typeof pv.cp === 'number') {
+                evalCp = pv.cp;
+            } else if (typeof pv.mate === 'number') {
+                evalCp = pv.mate > 0 ? 9000 : -9000;
+            }
+
+            // Nudge aggression / king safety slightly based on cloud eval magnitude so
+            // Goldfish's local evaluation stays aligned with strong engine assessments.
+            const absPawns = Math.min(5, Math.abs(evalCp) / 100);
+            learnedKnowledge.aggressionWeight = Math.max(
+                0.8,
+                Math.min(1.5, Number((learnedKnowledge.aggressionWeight * 0.85 + (1.0 + absPawns * 0.06) * 0.15).toFixed(2)))
+            );
+            learnedKnowledge.lastCloudEval = {
+                cp: evalCp,
+                depth: data.depth || 0,
+                bestLine: pv.moves ? pv.moves.split(' ').slice(0, 3).join(' ') : ''
+            };
+            if (learnedKnowledge.sourceLabel === 'Base Brain') {
+                learnedKnowledge.sourceLabel = 'Cloud Tuned';
+            }
+            saveLearnedKnowledge();
+            return learnedKnowledge.lastCloudEval;
+        }
+
+        function renderKnowledgePanel() {
+            const badge = document.getElementById('knowledgeActiveBadge');
+            const statusEl = document.getElementById('knowledgeStatusText');
+
+            if (learnedKnowledge.gamesAnalyzed > 0 || learnedKnowledge.lastCloudEval) {
+                badge.textContent = learnedKnowledge.sourceLabel;
+                badge.className = 'text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 font-semibold';
+            } else {
+                badge.textContent = 'Base Brain';
+                badge.className = 'text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700 font-semibold';
+            }
+
+            if (learnedKnowledge.lastCloudEval) {
+                const cpPawns = (learnedKnowledge.lastCloudEval.cp / 100).toFixed(2);
+                const signed = learnedKnowledge.lastCloudEval.cp > 0 ? `+${cpPawns}` : cpPawns;
+                statusEl.textContent = `Learned from ${learnedKnowledge.gamesAnalyzed} games • Cloud ${signed} (d${learnedKnowledge.lastCloudEval.depth})`;
+            } else if (learnedKnowledge.gamesAnalyzed > 0) {
+                statusEl.textContent = `Extracted habits from ${learnedKnowledge.gamesAnalyzed} ${learnedKnowledge.sourceLabel} games.`;
+            } else {
+                statusEl.textContent = 'Ready to extract positional habits from games.';
+            }
+
+            document.getElementById('wCenterVal').textContent = `${learnedKnowledge.centerWeight.toFixed(2)}x`;
+            document.getElementById('wAdvanceVal').textContent = `${learnedKnowledge.advanceWeight.toFixed(2)}x`;
+            document.getElementById('wAggroVal').textContent = `${learnedKnowledge.aggressionWeight.toFixed(2)}x`;
+            document.getElementById('wSafetyVal').textContent = `${learnedKnowledge.kingSafetyWeight.toFixed(2)}x`;
+        }
+
+        // ==========================================
+        // 5. TACTICAL ATTRACTION AI ENGINE
         // ==========================================
         function moveToKey(m) {
             if (!m) return '';
@@ -1268,6 +1602,7 @@
             const opp = side === 'w' ? 'b' : 'w';
             const map = Array.from({ length: 8 }, () => Array(8).fill(0));
             const oppKing = findKing(board, opp);
+            const aggroScale = learnedKnowledge.aggressionWeight || 1.0;
 
             for (let r = 0; r < 8; r++) {
                 for (let c = 0; c < 8; c++) {
@@ -1275,12 +1610,12 @@
                     if (p && p.color === opp && p.type !== 'K') {
                         const val = PIECE_VALUES[p.type] || 100;
                         const defended = isSquareAttacked(board, r, c, opp);
-                        map[r][c] += defended ? val * 0.14 : val * 0.48;
+                        map[r][c] += (defended ? val * 0.14 : val * 0.48) * aggroScale;
                         for (let dr = -2; dr <= 2; dr++) {
                             for (let dc = -2; dc <= 2; dc++) {
                                 const nr = r + dr, nc = c + dc;
                                 if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
-                                    map[nr][nc] += defended ? 6 : 16;
+                                    map[nr][nc] += (defended ? 6 : 16) * aggroScale;
                                 }
                             }
                         }
@@ -1292,10 +1627,10 @@
                 for (let r = 0; r < 8; r++) {
                     for (let c = 0; c < 8; c++) {
                         const dist = Math.max(Math.abs(r - oppKing.r), Math.abs(c - oppKing.c));
-                        if (dist === 1) map[r][c] += 45;
-                        else if (dist === 2) map[r][c] += 20;
+                        if (dist === 1) map[r][c] += 45 * aggroScale;
+                        else if (dist === 2) map[r][c] += 20 * aggroScale;
                         if (r === oppKing.r || c === oppKing.c || Math.abs(r - oppKing.r) === Math.abs(c - oppKing.c)) {
-                            map[r][c] += 15;
+                            map[r][c] += 15 * aggroScale;
                         }
                     }
                 }
@@ -1311,6 +1646,95 @@
             return map;
         }
 
+        function isPassedPawn(board, r, c, color) {
+            const opp = color === 'w' ? 'b' : 'w';
+            const dir = color === 'w' ? -1 : 1;
+            const endR = color === 'w' ? 0 : 7;
+            for (let rr = r + dir; color === 'w' ? rr >= endR : rr <= endR; rr += dir) {
+                for (let cc = Math.max(0, c - 1); cc <= Math.min(7, c + 1); cc++) {
+                    const p = board[rr][cc];
+                    if (p && p.color === opp && (p.type === 'P' || p.type === 'S')) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        function evaluateSideTactics(state, color) {
+            const opp = color === 'w' ? 'b' : 'w';
+            const board = state.board;
+            const oppKing = findKing(board, opp);
+            const ownKing = findKing(board, color);
+            const aggroScale = learnedKnowledge.aggressionWeight || 1.0;
+            const advanceScale = learnedKnowledge.advanceWeight || 1.0;
+            const safetyScale = learnedKnowledge.kingSafetyWeight || 1.0;
+            let bonus = 0;
+
+            if (isInCheck(board, opp)) {
+                bonus += 48 * aggroScale;
+            }
+
+            // Reward keeping the king tucked away toward a flank rather than wandering centrally
+            if (ownKing) {
+                const flankDist = Math.max(Math.abs(ownKing.c - 1), Math.abs(ownKing.c - 6));
+                const tuckedBonus = (3.5 - Math.min(3.5, flankDist * 0.5)) * 8 * safetyScale;
+                bonus += tuckedBonus;
+                if (isSquareAttacked(board, ownKing.r, ownKing.c, opp)) {
+                    bonus -= 35 * safetyScale;
+                }
+            }
+
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    const p = board[r][c];
+                    if (!p || p.color !== color) continue;
+
+                    if (p.type === 'P' || p.type === 'S') {
+                        const distToPromo = color === 'w' ? r : (7 - r);
+                        const stepsLeft = Math.max(0, distToPromo);
+                        const passed = p.type === 'P' && isPassedPawn(board, r, c, color);
+                        const promoTargets = getPromotionTargets(state, color, p.type);
+                        const bestPromoVal = promoTargets.includes('Q')
+                            ? PIECE_VALUES.Q
+                            : promoTargets.includes('R')
+                            ? PIECE_VALUES.R
+                            : PIECE_VALUES.B;
+
+                        const proximityCurve = [0, 260, 145, 82, 45, 22, 10, 0];
+                        bonus += proximityCurve[Math.min(7, stepsLeft)] * (p.type === 'S' ? 0.72 : 1.0) * advanceScale;
+
+                        if (passed) {
+                            bonus += (35 + Math.max(0, 6 - stepsLeft) * 28) * advanceScale;
+                            if (bestPromoVal >= 500) bonus += Math.max(0, 5 - stepsLeft) * 22 * advanceScale;
+                        }
+
+                        if (oppKing) {
+                            const kDist = Math.abs(r - oppKing.r) + Math.abs(c - oppKing.c);
+                            if (kDist <= 3) bonus += (4 - kDist) * 10 * aggroScale;
+                        }
+                    } else if (p.type !== 'K') {
+                        const pVal = PIECE_VALUES[p.type] || 100;
+                        if (oppKing) {
+                            const kDist = Math.abs(r - oppKing.r) + Math.abs(c - oppKing.c);
+                            if (kDist <= 2) bonus += (3 - kDist) * 12 * aggroScale;
+                            else if (kDist === 3) bonus += 5 * aggroScale;
+                        }
+                        if (isSquareAttacked(board, r, c, opp)) {
+                            const defended = isSquareAttacked(board, r, c, color);
+                            if (!defended) {
+                                bonus -= pVal * 0.42;
+                            } else {
+                                bonus -= pVal * 0.08;
+                            }
+                        }
+                    }
+                }
+            }
+
+            return bonus;
+        }
+
         function evaluateBoardHeuristic(state) {
             if (state.gameOver) {
                 if (state.winner === 'w') return 99000;
@@ -1320,6 +1744,8 @@
 
             const wAttract = computeAttractionMaps(state.board, 'w');
             const bAttract = computeAttractionMaps(state.board, 'b');
+            const centerScale = learnedKnowledge.centerWeight || 1.0;
+            const advanceScale = learnedKnowledge.advanceWeight || 1.0;
             let score = 0;
 
             for (let r = 0; r < 8; r++) {
@@ -1328,23 +1754,26 @@
                     if (!p) continue;
                     let val = PIECE_VALUES[p.type] || 0;
 
-                    const centerBonus = (3.5 - Math.abs(3.5 - c)) * 5 + (3.5 - Math.abs(3.5 - r)) * 4;
+                    const centerBonus = ((3.5 - Math.abs(3.5 - c)) * 5 + (3.5 - Math.abs(3.5 - r)) * 4) * centerScale;
                     if (p.type === 'P' || p.type === 'S') {
                         const advance = p.color === 'w' ? (6 - r) : (r - 1);
-                        val += advance * (p.type === 'P' ? 15 : 8);
+                        val += advance * (p.type === 'P' ? 18 : 10) * advanceScale;
                     } else if (p.type !== 'K') {
                         val += centerBonus;
                     }
 
                     if (p.color === 'w') {
-                        val += wAttract[r][c] * 0.45;
+                        val += wAttract[r][c] * 0.48;
                         score += val;
                     } else {
-                        val += bAttract[r][c] * 0.45;
+                        val += bAttract[r][c] * 0.48;
                         score -= val;
                     }
                 }
             }
+
+            score += evaluateSideTactics(state, 'w');
+            score -= evaluateSideTactics(state, 'b');
 
             const wKing = findKing(state.board, 'w');
             const bKing = findKing(state.board, 'b');
@@ -1352,10 +1781,10 @@
                 const kingDist = Math.abs(wKing.r - bKing.r) + Math.abs(wKing.c - bKing.c);
                 if (score > 250) {
                     const bEdge = Math.abs(3.5 - bKing.r) + Math.abs(3.5 - bKing.c);
-                    score += bEdge * 15 + (14 - kingDist) * 7;
+                    score += bEdge * 16 + (14 - kingDist) * 8;
                 } else {
                     const wEdge = Math.abs(3.5 - wKing.r) + Math.abs(3.5 - wKing.c);
-                    score -= wEdge * 15 + (14 - kingDist) * 7;
+                    score -= wEdge * 16 + (14 - kingDist) * 8;
                 }
             }
 
@@ -1372,10 +1801,15 @@
                     const key = moveToKey(m);
                     if (ttBestKey && key === ttBestKey) priority += 10000;
                     if (m.capture) {
-                        priority += 2000 + (PIECE_VALUES[m.capture.type] || 100) * 10 - (PIECE_VALUES[m.piece] || 100);
+                        priority += 2200 + (PIECE_VALUES[m.capture.type] || 100) * 10 - (PIECE_VALUES[m.piece] || 100);
                     }
-                    if (m.promotion) priority += 1800 + (PIECE_VALUES[m.promotion] || 300);
-                    if (m.isRoyalCastle) priority += 450;
+                    if (m.promotion) {
+                        priority += 2500 + (PIECE_VALUES[m.promotion] || 300);
+                    } else if (m.piece === 'P' || m.piece === 'S') {
+                        const rankProgress = state.turn === 'w' ? (6 - m.to.r) : (m.to.r - 1);
+                        priority += Math.max(0, rankProgress) * 35;
+                    }
+                    if (m.isRoyalCastle || m.isStandardCastle) priority += 550;
                     if (killers[0] === key) priority += 900;
                     if (killers[1] === key) priority += 800;
                     priority += attract[m.to.r][m.to.c];
@@ -1546,7 +1980,7 @@
         }
 
         // ==========================================
-        // 5. CLOCKS, RENDERING & GAME REVIEW
+        // 6. CLOCKS, RENDERING & GAME REVIEW
         // ==========================================
         function formatClock(seconds) {
             if (config.baseTime === 0) return '∞';
@@ -1857,6 +2291,138 @@
             }
         }
 
+        function classifyChessMove(beforeState, move, afterState, moverColor, bestMove, bestSan, evalBefore, evalAfter) {
+            const cpLoss = moverColor === 'w'
+                ? Math.max(0, evalBefore - evalAfter)
+                : Math.max(0, evalAfter - evalBefore);
+            const swing = moverColor === 'w' ? (evalAfter - evalBefore) : (evalBefore - evalAfter);
+            const isTopPick = !!(bestMove && moveToKey(move) === moveToKey(bestMove));
+            const givesCheck = isInCheck(afterState.board, afterState.turn);
+            const isSacrifice = !!(
+                move.capture &&
+                (PIECE_VALUES[move.piece] || 100) > (PIECE_VALUES[move.capture.type] || 100) + 120 &&
+                isSquareAttacked(afterState.board, move.to.r, move.to.c, afterState.turn)
+            );
+
+            if (beforeState.fullMoveNumber <= 6 && cpLoss <= 35 && !move.capture && !afterState.gameOver) {
+                return {
+                    label: 'Book',
+                    symbol: '📖',
+                    badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+                    cpLoss,
+                    comment: 'Sound opening theory & development'
+                };
+            }
+
+            if (isSacrifice && swing >= -60 && !afterState.gameOver) {
+                return {
+                    label: 'Brilliant',
+                    symbol: '!!',
+                    badgeClass: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40',
+                    cpLoss,
+                    comment: 'Bold tactical sacrifice keeping strong pressure'
+                };
+            }
+
+            if (isTopPick && (givesCheck || move.promotion || swing >= 120)) {
+                return {
+                    label: 'Great',
+                    symbol: '!',
+                    badgeClass: 'bg-sky-500/20 text-sky-300 border-sky-500/40',
+                    cpLoss,
+                    comment: 'Crucial forcing move that shifts the fight'
+                };
+            }
+
+            if (isTopPick || cpLoss <= 18) {
+                return {
+                    label: 'Best',
+                    symbol: '★',
+                    badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
+                    cpLoss: Math.min(cpLoss, 10),
+                    comment: bestSan ? `Top engine choice (${bestSan})` : 'Optimal move'
+                };
+            }
+
+            if (cpLoss <= 45) {
+                return {
+                    label: 'Excellent',
+                    symbol: '👍',
+                    badgeClass: 'bg-teal-500/20 text-teal-300 border-teal-500/40',
+                    cpLoss,
+                    comment: 'Clean move right near top accuracy'
+                };
+            }
+
+            const oppAdvantageBefore = moverColor === 'w' ? -evalBefore : evalBefore;
+            const oppAdvantageAfter = moverColor === 'w' ? -evalAfter : evalAfter;
+            if (oppAdvantageBefore > 140 && oppAdvantageAfter > 120 && cpLoss >= 65) {
+                return {
+                    label: 'Miss',
+                    symbol: '🎯',
+                    badgeClass: 'bg-orange-500/20 text-orange-300 border-orange-500/40',
+                    cpLoss,
+                    comment: 'Missed a strong punishment/tactical shot'
+                };
+            }
+
+            if (cpLoss <= 95) {
+                return {
+                    label: 'Inaccuracy',
+                    symbol: '?!',
+                    badgeClass: 'bg-yellow-500/20 text-yellow-300 border-yellow-500/40',
+                    cpLoss,
+                    comment: 'Slightly soft — gives up a bit of initiative'
+                };
+            }
+
+            if (cpLoss <= 220) {
+                return {
+                    label: 'Mistake',
+                    symbol: '?',
+                    badgeClass: 'bg-amber-600/25 text-amber-200 border-amber-500/50',
+                    cpLoss,
+                    comment: 'Serious error — drops solid advantage or safety'
+                };
+            }
+
+            return {
+                label: 'Blunder',
+                symbol: '??',
+                badgeClass: 'bg-rose-500/25 text-rose-300 border-rose-500/50',
+                cpLoss,
+                comment: 'Major blunder — drops heavy material or position'
+            };
+        }
+
+        function computeSideReviewStats(color) {
+            const sideSnaps = gameSnapshots.filter(s => s.moverColor === color);
+            if (sideSnaps.length === 0) {
+                return { accuracy: 100, estRating: 600, counts: {} };
+            }
+            const counts = {
+                Brilliant: 0,
+                Great: 0,
+                Best: 0,
+                Excellent: 0,
+                Book: 0,
+                Inaccuracy: 0,
+                Miss: 0,
+                Mistake: 0,
+                Blunder: 0
+            };
+            let avgLoss = 0;
+            for (const s of sideSnaps) {
+                counts[s.classification.label] = (counts[s.classification.label] || 0) + 1;
+                avgLoss += s.classification.cpLoss || 0;
+            }
+            avgLoss /= sideSnaps.length;
+
+            const accuracy = Math.max(12, Math.min(99.5, Number((103.1668 * Math.exp(-0.04354 * avgLoss) - 3.1669).toFixed(1))));
+            const estRating = Math.max(250, Math.min(2600, Math.round(250 + (accuracy - 25) * 28)));
+            return { accuracy, estRating, counts };
+        }
+
         function renderBotAnalysisReport() {
             const historyEl = document.getElementById('moveHistoryList');
             const reviewBar = document.getElementById('reviewBar');
@@ -1865,9 +2431,64 @@
             reviewBar.classList.remove('hidden');
             updateReviewBarUI();
 
+            const wStats = computeSideReviewStats('w');
+            const bStats = computeSideReviewStats('b');
+
+            const badgeLabels = [
+                ['Brilliant', '!!', 'text-cyan-300'],
+                ['Great', '!', 'text-sky-300'],
+                ['Best', '★', 'text-emerald-300'],
+                ['Excellent', '👍', 'text-teal-300'],
+                ['Book', '📖', 'text-amber-300'],
+                ['Inaccuracy', '?!', 'text-yellow-300'],
+                ['Miss', '🎯', 'text-orange-300'],
+                ['Mistake', '?', 'text-amber-200'],
+                ['Blunder', '??', 'text-rose-300']
+            ];
+
+            const breakdownRows = badgeLabels
+                .map(([key, sym, cls]) => {
+                    const wc = wStats.counts[key] || 0;
+                    const bc = bStats.counts[key] || 0;
+                    return `
+                        <div class="grid grid-cols-3 items-center py-0.5 text-[10px]">
+                            <span class="font-bold text-slate-200">${wc}</span>
+                            <span class="text-center font-semibold ${cls}">${sym} ${key}</span>
+                            <span class="text-right font-bold text-slate-200">${bc}</span>
+                        </div>
+                    `;
+                })
+                .join('');
+
             let reportHtml = `
-                <div class="mb-3 p-3 rounded-xl bg-indigo-950/60 border border-indigo-500/35 font-sans">
-                    <div class="text-xs font-extrabold text-indigo-300 mb-2">🤖 Bot Game Analysis (Tap any move)</div>
+                <div class="mb-3 p-3 rounded-xl bg-indigo-950/60 border border-indigo-500/35 font-sans space-y-2.5">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-extrabold text-indigo-300">📊 Game Review Summary</span>
+                        <span class="text-[10px] text-slate-400">Tap any move to inspect</span>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2">
+                        <div class="p-2 rounded-lg bg-slate-900/80 border border-slate-700/70">
+                            <div class="text-[10px] font-bold text-slate-400">♔ White</div>
+                            <div class="text-sm font-extrabold text-white">${wStats.accuracy}% <span class="text-[10px] font-semibold text-emerald-300">Acc</span></div>
+                            <div class="text-[10px] text-indigo-300 font-semibold">Est. ~${wStats.estRating} Elo</div>
+                        </div>
+                        <div class="p-2 rounded-lg bg-slate-900/80 border border-slate-700/70">
+                            <div class="text-[10px] font-bold text-slate-400">♚ Black</div>
+                            <div class="text-sm font-extrabold text-white">${bStats.accuracy}% <span class="text-[10px] font-semibold text-emerald-300">Acc</span></div>
+                            <div class="text-[10px] text-indigo-300 font-semibold">Est. ~${bStats.estRating} Elo</div>
+                        </div>
+                    </div>
+
+                    <div class="p-2 rounded-lg bg-slate-900/65 border border-slate-800">
+                        <div class="grid grid-cols-3 text-[10px] font-extrabold text-slate-400 pb-1 mb-1 border-b border-slate-800">
+                            <span>White</span>
+                            <span class="text-center">Classification</span>
+                            <span class="text-right">Black</span>
+                        </div>
+                        ${breakdownRows}
+                    </div>
+
                     <div class="space-y-1 max-h-40 overflow-y-auto pr-1 text-[11px]">
             `;
 
@@ -1877,11 +2498,16 @@
                 const evalPawns = (snap.evalCp / 100).toFixed(2);
                 const signedEval = snap.evalCp > 0 ? `+${evalPawns}` : evalPawns;
                 const isActive = reviewIndex === idx;
+                const clsInfo = snap.classification || { label: 'Best', symbol: '★', badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' };
                 reportHtml += `
                     <button type="button" data-review-idx="${idx}" class="review-move-btn w-full flex items-center justify-between gap-2 py-1.5 px-2 rounded-lg text-left transition ${
                         isActive ? 'bg-indigo-600/50 text-white' : 'hover:bg-slate-800/80 text-slate-200'
                     }">
-                        <span class="font-bold shrink-0">${sideLabel} ${snap.san} <span class="text-slate-400 font-normal">(${signedEval})</span></span>
+                        <span class="font-bold shrink-0 flex items-center gap-1.5">
+                            <span>${sideLabel} ${snap.san}</span>
+                            <span class="text-[10px] px-1.5 py-0.5 rounded border ${clsInfo.badgeClass}">${clsInfo.symbol} ${clsInfo.label}</span>
+                            <span class="text-slate-400 font-normal">(${signedEval})</span>
+                        </span>
                         <span class="text-slate-400 truncate text-right">${snap.comment}${snap.bestMoveSan ? ` • Best: ${snap.bestMoveSan}` : ''}</span>
                     </button>
                 `;
@@ -1930,8 +2556,9 @@
                 const moveNum = Math.floor(reviewIndex / 2) + 1;
                 const side = reviewIndex % 2 === 0 ? 'White' : 'Black';
                 const pawns = (snap.evalCp / 100).toFixed(2);
-                evalLabel.textContent = `Move ${moveNum} (${side}) • ${snap.evalCp > 0 ? '+' + pawns : pawns}`;
-                commentLabel.textContent = `${snap.san}: ${snap.comment}${snap.bestMoveSan ? ` (Top pick: ${snap.bestMoveSan})` : ''}`;
+                const cLabel = snap.classification ? `${snap.classification.symbol} ${snap.classification.label}` : 'Move';
+                evalLabel.textContent = `Move ${moveNum} (${side}) • ${cLabel} • ${snap.evalCp > 0 ? '+' + pawns : pawns}`;
+                commentLabel.textContent = `${snap.san}: ${snap.comment}${snap.bestMoveSan ? ` (Best: ${snap.bestMoveSan})` : ''}`;
             }
         }
 
@@ -1939,10 +2566,11 @@
             renderBoard();
             renderPlayerBars();
             renderControlsAndHistory();
+            renderKnowledgePanel();
         }
 
         // ==========================================
-        // 6. USER INTERACTION & MOVE EXECUTION
+        // 7. USER INTERACTION & MOVE EXECUTION
         // ==========================================
         function handleSquareClick(r, c) {
             if (!gameState || gameState.gameOver || viewingState) return;
@@ -2022,19 +2650,25 @@
             nextState.moveHistory.push(san);
 
             const evalAfter = evaluateBoardHeuristic(nextState);
-            const swing = moverColor === 'w' ? (evalAfter - evalBefore) : (evalBefore - evalAfter);
-            let comment = 'Solid move';
-            if (bestSan && moveToKey(move) === moveToKey(bestBotMove)) comment = 'Top engine pick';
-            else if (swing < -180) comment = 'Blunder — drops major material/position';
-            else if (swing < -75) comment = 'Inaccuracy — loses initiative';
-            else if (swing > 90) comment = 'Strong tactical swing';
+            const classification = classifyChessMove(
+                prevStateClone,
+                move,
+                nextState,
+                moverColor,
+                bestBotMove,
+                bestSan,
+                evalBefore,
+                evalAfter
+            );
 
             gameSnapshots.push({
                 state: cloneState(nextState),
+                moverColor,
                 san,
                 evalCp: evalAfter,
                 bestMoveSan: bestSan,
-                comment
+                classification,
+                comment: classification.comment
             });
 
             if (config.baseTime > 0 && config.increment > 0) {
@@ -2079,8 +2713,76 @@
         }
 
         // ==========================================
-        // 7. UI CONTROLS & SETUP BINDINGS
+        // 8. UI CONTROLS, API LAB & SETUP BINDINGS
         // ==========================================
+        document.getElementById('btnLearnFromApi').addEventListener('click', async () => {
+            const platform = document.getElementById('apiSourceSelect').value;
+            const username = document.getElementById('apiUsernameInput').value.trim();
+            const learnBtn = document.getElementById('btnLearnFromApi');
+            const statusEl = document.getElementById('knowledgeStatusText');
+
+            if (!username) {
+                statusEl.textContent = 'Enter a Lichess or Chess.com username first.';
+                return;
+            }
+
+            learnBtn.disabled = true;
+            statusEl.textContent = `Fetching games from ${platform === 'chesscom' ? 'Chess.com' : 'Lichess'}...`;
+
+            try {
+                const pgns = await fetchGamesFromApi(platform, username);
+                const sourceName = platform === 'chesscom' ? 'Chess.com' : 'Lichess';
+                const extracted = analyzeGamesForKnowledge(pgns, `${sourceName}:${username}`);
+
+                if (!extracted) {
+                    statusEl.textContent = 'Could not parse standard moves from fetched games.';
+                } else {
+                    learnedKnowledge = {
+                        ...learnedKnowledge,
+                        ...extracted
+                    };
+                    transpositionTable.clear();
+                    saveLearnedKnowledge();
+                    renderAll();
+                }
+            } catch (err) {
+                console.error('API learning error:', err);
+                statusEl.textContent = `API error: ${err && err.message ? err.message : 'Network/CORS issue'}`;
+            } finally {
+                learnBtn.disabled = false;
+            }
+        });
+
+        document.getElementById('btnCloudEvalPosition').addEventListener('click', async () => {
+            if (!gameState) return;
+            const btn = document.getElementById('btnCloudEvalPosition');
+            const statusEl = document.getElementById('knowledgeStatusText');
+
+            btn.disabled = true;
+            statusEl.textContent = 'Querying Lichess Cloud Eval...';
+
+            try {
+                const res = await queryLichessCloudEvalForState(gameState);
+                transpositionTable.clear();
+                renderAll();
+                if (res.bestLine) {
+                    statusEl.textContent = `Cloud line: ${res.bestLine} • Weights tuned.`;
+                }
+            } catch (err) {
+                console.warn('Cloud eval query note:', err);
+                statusEl.textContent = err && err.message ? err.message : 'Cloud eval unavailable';
+            } finally {
+                btn.disabled = false;
+            }
+        });
+
+        document.getElementById('btnResetKnowledge').addEventListener('click', () => {
+            learnedKnowledge = { ...DEFAULT_LEARNED_KNOWLEDGE };
+            transpositionTable.clear();
+            saveLearnedKnowledge();
+            renderAll();
+        });
+
         function showInlinePrompt(text, yesLabel, onConfirm) {
             const box = document.getElementById('inlinePrompt');
             document.getElementById('inlinePromptText').textContent = text;
@@ -2193,8 +2895,15 @@
         document.getElementById('btnCopyPgn').addEventListener('click', () => {
             const isStandard = config.variant === 'standard';
             let pgn = isStandard
-                ? `[Event "Standard Chess"]\n[Variant "Standard"]\n\n`
-                : `[Event "Village Chess"]\n[Variant "Village Chess"]\n[FEN "3kq3/1pppppp1/8/8/8/8/1PPPPPP1/3QK3 w - - 0 1"]\n\n`;
+                ? `[Event "Standard Chess"]
+[Variant "Standard"]
+
+`
+                : `[Event "Village Chess"]
+[Variant "Village Chess"]
+[FEN "3kq3/1pppppp1/8/8/8/8/1PPPPPP1/3QK3 w - - 0 1"]
+
+`;
             for (let i = 0; i < gameState.moveHistory.length; i += 2) {
                 const num = Math.floor(i / 2) + 1;
                 pgn += `${num}. ${gameState.moveHistory[i]} ${gameState.moveHistory[i + 1] || ''} `;
